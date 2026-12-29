@@ -1,0 +1,9 @@
+__pycache__/
+.DS_Store
+.ipynb_checkpoints/
+.env
+ollama.log
+
+# Saved games stay private, except the sample
+runs/*
+!runs/20261228-153411-seed1.jsonl

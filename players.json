@@ -1,0 +1,6 @@
+[
+  {"farm": "Oak Farm", "label": "Claude Haiku", "provider": "claude", "model": "haiku"},
+  {"farm": "River Farm", "label": "Gemini Hydrogen (Low)", "provider": "gemini", "model": "gemini-4-hydrogen-low"},
+  {"farm": "Hill Farm", "label": "Llama 3.2 3B (local)", "provider": "ollama", "model": "llama3.2:3b"},
+  {"farm": "Stone Farm", "label": "Scripted bot", "provider": "bot"}
+]
