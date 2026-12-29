@@ -11,6 +11,20 @@ Six notebooks, from a first AI reply to a world of your own. You need basic Pyth
 | 5. A fair tournament | Tell skill from luck with many games | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/dgupta1983/Agent_to_Agent/blob/main/course/05_fair_tournament.ipynb) |
 | 6. Design your own world | Build a town council, then your own idea | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/dgupta1983/Agent_to_Agent/blob/main/course/06_design_your_own_world.ipynb) |
 
+## Teach it
+
+`slides/` has a PDF slide deck for each lesson. The [teaching guide](slides/TEACHING_GUIDE.md) says
+what to explain on every slide, with questions and activities.
+
+| Lesson | Slides |
+|---|---|
+| 1. Your first AI player | [PDF](slides/01_your_first_ai_player.pdf) |
+| 2. Build the world | [PDF](slides/02_build_the_world.pdf) |
+| 3. Give AI the controls | [PDF](slides/03_give_ai_the_controls.pdf) |
+| 4. Models compete | [PDF](slides/04_models_compete.pdf) |
+| 5. A fair tournament | [PDF](slides/05_fair_tournament.pdf) |
+| 6. Design your own world | [PDF](slides/06_design_your_own_world.pdf) |
+
 ## Open a lesson in Google Colab
 
 1. Click a lesson's **Open In Colab** button above. Each lesson works on its own.

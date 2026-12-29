@@ -10,6 +10,11 @@ the private reasoning it gives.
 In the first full game the farms nearly drained the reservoir by day 3 while sending each other
 messages about saving water. That game is included, so you can replay it.
 
+## Second game: The Saboteur of Lantern Bay
+
+Six AIs wear human masks, and one of them is secretly breaking the village. They talk, accuse each
+other and vote while you try to spot the liar. See [saboteur/](saboteur/README.md).
+
 ## Learn how it works
 
 A free course in six notebooks. You need basic Python and a Google account.
@@ -30,6 +35,8 @@ This is a hobby project and a work in progress.
 - [x] Farming game with Claude, Gemini, a local open model and a scripted bot
 - [x] Live view and replays in the browser
 - [x] Six-lesson course, tested on a laptop with small models
+- [x] Slides and a teaching guide for every lesson
+- [x] A saboteur game where masked AIs talk, bluff and vote
 - [ ] Test the course on Colab GPUs with more open source models
 - [ ] Tournaments over many games, since one game proves very little
 - [ ] A town where AIs have different roles
@@ -80,7 +87,8 @@ An entry can also have a `style`, such as `"style": "You are cautious and never 
 
 ## Course
 
-`course/` has six notebooks that teach how all this works. See `course/README.md`.
+`course/` has six notebooks that teach how all this works, plus slides and a guide for teaching them.
+See `course/README.md`.
 
 ## Files
 
@@ -88,3 +96,4 @@ An entry can also have a `style`, such as `"style": "You are cautious and never 
 - `watch.py`, `viewer.html`: the browser view
 - `players.py`: how each AI is contacted
 - `players.json`: who is playing
+- `saboteur/`: the second game, which shares `players.py`

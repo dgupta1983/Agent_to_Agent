@@ -52,7 +52,7 @@ def ollama(player, rules, view, schema):
     body = {"model": player["model"], "stream": False, "think": False, "format": schema,
             "messages": [{"role": "system", "content": rules},
                          {"role": "user", "content": view}],
-            "options": {"num_ctx": 4096, "num_predict": 700}, "keep_alive": "10m"}
+            "options": {"num_ctx": player.get("num_ctx", 4096), "num_predict": 700}, "keep_alive": "10m"}
     req = urllib.request.Request("http://localhost:11434/api/chat", json.dumps(body).encode(),
                                  {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=TIMEOUT) as r:

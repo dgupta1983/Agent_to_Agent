@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Saboteur of Lantern Bay</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light;--page:#e6edf1;--card:#fff;--ink:#17232d;--soft:#556570;--line:#cfdae1;--bubble:#f0f4f7;--accent:#1f5f7a;--on:#fff;--bad:#b3322a;--badbg:#fbe6e2;--lamp:#e0a020}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0f1820;--card:#18242e;--ink:#e9eff3;--soft:#9db0bd;--line:#2d3d49;--bubble:#22313d;--accent:#7fc3de;--on:#0f1820;--bad:#ff9a8c;--badbg:#48231f;--lamp:#f3bd4c}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:16px 20px 60px}
+h1{font:700 26px/1.2 Georgia,serif;margin:0}h2{font-size:16px;margin:0 0 10px}
+button,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 12px;min-height:38px}
+button{cursor:pointer}button:hover,select:hover{border-color:var(--accent)}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#play{background:var(--accent);color:var(--on);border-color:var(--accent);min-width:84px;font-weight:600}
+.top,.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.top select{margin-left:auto;max-width:100%}
+.controls{position:sticky;top:0;z-index:5;background:var(--page);padding:12px 0}
+#seek{flex:1;min-width:120px;accent-color:var(--accent)}
+.soft{color:var(--soft)}.small{font-size:14px}
+.cols{display:grid;grid-template-columns:400px minmax(0,1fr);gap:16px;align-items:start}
+.side{position:sticky;top:64px;display:grid;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}
+.places{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.place{border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:98px}
+.place b{display:block;font-size:15px}
+.place.broken{border-color:var(--bad);background:var(--badbg)}.place.broken .note{color:var(--bad);font-weight:600}
+.note{font-size:13px;line-height:1.3;color:var(--soft)}
+.here{display:flex;flex-wrap:wrap;gap:2px;margin-top:4px}.here svg{width:34px;height:34px}
+.person{display:flex;gap:10px;align-items:center;padding:5px 0}
+.person svg{width:44px;height:44px;flex:none}.person div{min-width:0}
+.person b{line-height:1.2}.person .tag{margin-left:auto;text-align:right;font-size:13px;color:var(--soft)}
+.person.gone svg{filter:grayscale(1);opacity:.5}.person.talking svg{outline:3px solid var(--lamp);border-radius:50%}
+.bad{color:var(--bad)!important;font-weight:600}
+#feed{display:grid;gap:14px}
+.day{border-top:1px solid var(--line);padding-top:16px;margin-top:6px}.day:first-child{border:0;padding:0;margin:0}
+.day b{font:700 20px/1.3 Georgia,serif;display:block}
+.line{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px}
+.line svg{width:52px;height:52px}
+.bubble{background:var(--bubble);border-radius:4px 14px 14px 14px;padding:8px 14px;margin-top:3px;font-size:17px;overflow-wrap:anywhere;width:fit-content}
+.think{color:var(--soft);font-style:italic;font-size:14px;margin-top:5px;overflow-wrap:anywhere}
+.latest .bubble{box-shadow:0 0 0 2px var(--lamp)}
+.ballots{display:grid;gap:8px}.ballot{overflow-wrap:anywhere}
+.out{background:var(--bubble);border-radius:10px;padding:12px 16px;font-weight:600}
+.end{border:2px solid var(--accent);border-radius:12px;padding:16px}.end b{font:700 22px/1.3 Georgia,serif;display:block}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}.side{position:static}main{padding:12px}}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><h1>The Saboteur of Lantern Bay</h1><span id="status" class="soft" role="status"></span><select id="games" aria-label="Choose a game"></select></div>
+<p id="empty" hidden></p>
+<div id="view" hidden>
+<div class="controls">
+<button id="prev" aria-label="Back one step">◀</button><button id="play">Play</button><button id="next" aria-label="Forward one step">▶</button>
+<input id="seek" type="range" min="1" aria-label="Position in the game">
+<select id="speed" aria-label="Speed"><option value="1.6">Slow</option><option value="1" selected>Normal</option><option value=".45">Fast</option></select>
+<label><input id="secrets" type="checkbox"> Show secrets</label>
+</div>
+<div class="cols">
+<div class="side">
+<section class="card"><h2 id="maphead"></h2><div id="places" class="places"></div><p id="hint" class="note" style="margin:10px 0 0"></p></section>
+<section class="card"><h2>Villagers</h2><div id="people"></div></section>
+</div>
+<section class="card" aria-label="Conversation"><div id="feed"></div></section>
+</div>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let G=null,step=1,timer=null,polling=null;
+const el=(tag,cls,...kids)=>{const e=document.createElement(tag);if(cls)e.className=cls;e.append(...kids.filter(k=>k!=null&&k!==''));return e};
+const hex=c=>/^#[0-9a-f]{6}$/i.test(c)?c:'#888888';
+const cast=()=>G.events[0].cast;
+const mask=n=>cast().find(p=>p.name===n);
+
+// Portraits are drawn from four settings in masks.json: skin, hair, top and style.
+function face(name){
+  const {skin,hair,top,style}=mask(name).look,s=hex(skin),h=hex(hair),t=hex(top);
+  const back={long:`<path d="M15 25q0-17 17-17t17 17v23H15z" fill="${h}"/>`,bob:`<path d="M15 26q0-18 17-18t17 18v13H15z" fill="${h}"/>`,
+    bun:`<circle cx="32" cy="8" r="6.5" fill="${h}"/>`,curly:[[18,20],[22,13],[32,10],[42,13],[46,20]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="7" fill="${h}"/>`).join('')}[style]||'';
+  const fringe=`<path d="M19 27q0-15 13-15t13 15q-5-7-13-7t-13 7z" fill="${h}"/>`;
+  const extra={cap:`<path d="M19 31q1 16 13 16t13-16q-3 8-13 8t-13-8z" fill="${h}"/><path d="M17 21q0-12 15-12t15 12z" fill="${t}"/><rect x="15" y="19" width="34" height="4" rx="2" fill="#16202a"/>`,
+    beard:`<path d="M19 30q0 18 13 18t13-18q-3 7-13 7t-13-7z" fill="${h}"/>`+fringe}[style]||fringe;
+  const smile=style==='cap'||style==='beard'?'#fff':'#5a2a20';
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 64 64');svg.setAttribute('role','img');svg.setAttribute('aria-label',name);
+  svg.innerHTML=`<clipPath id="c"><circle cx="32" cy="32" r="32"/></clipPath><g clip-path="url(#c)"><rect width="64" height="64" fill="#a9c6d3"/>${back}<path d="M8 66q0-18 24-18t24 18z" fill="${t}"/><rect x="27" y="40" width="10" height="11" rx="4" fill="${s}"/><ellipse cx="32" cy="30" rx="13" ry="15" fill="${s}"/>${extra}<circle cx="27" cy="30" r="1.8" fill="#16202a"/><circle cx="37" cy="30" r="1.8" fill="#16202a"/><path d="M28 38.5q4 3 8 0" stroke="${smile}" stroke-width="1.6" fill="none" stroke-linecap="round"/></g>`;
+  const title=document.createElementNS('http://www.w3.org/2000/svg','title');title.textContent=name;svg.prepend(title);
+  return svg}
+
+const think=(text,show)=>show&&text?el('div','think','Privately: '+text):null;
+function item(e,secret){
+  if(e.type==='start')return el('div','day',el('b','','Welcome to Lantern Bay'),el('div','soft',`${e.cast.length} villagers, ${e.days} days. One of them breaks the place they visit every day. The village must work out who and vote them out.`));
+  if(e.type==='day'){
+    const d=el('div','day',el('b','',`Day ${e.day}`),el('div','',`This evening the village found that at the ${e.broken}, ${G.events[0].places[e.broken]}.`));
+    if(secret)for(const n of e.people){const t=think(e.thinking[n],true);if(t){t.textContent=`${n} privately: ${e.thinking[n]}`;d.append(t)}}
+    return d}
+  if(e.type==='say')return el('div','line',face(e.who),el('div','',el('div','small',el('b','',e.who),el('span','soft',e.to?` to ${e.to}`:' to everyone')),
+    el('div','bubble',e.say||'(says nothing)'),e.error&&secret?el('div','think','The model gave no usable answer.'):think(e.thinking,secret)));
+  if(e.type==='votes')return el('div','',el('h2','','The vote'),el('div','ballots',...Object.entries(e.votes).map(([n,v])=>
+    el('div','ballot',el('b','',n),v.vote?' votes for ':' votes for nobody',v.vote?el('b','',v.vote):null,v.say?`: “${v.say}”`:'',think(v.thinking,secret)))));
+  if(e.type==='out')return el('div','out',e.who?`${e.who} is sent away. ${e.saboteur?'They were the saboteur!':'They were honest.'}`:'Nobody got more than half the votes, so nobody leaves.');
+  if(e.type==='end')return el('div','end',el('b','',e.winner==='village'?'The village wins':'The saboteur wins'),
+    `${e.saboteur} was the saboteur. The masks are off: see who was behind each one in the Villagers list.`);
+}
+function render(scroll){
+  const shown=G.events.slice(0,step),now=shown[shown.length-1],secret=$('secrets').checked,over=now.type==='end';
+  $('seek').max=G.events.length;$('seek').value=step;$('prev').disabled=step<=1;$('next').disabled=step>=G.events.length;
+  const today=shown.filter(e=>e.type==='day').pop(),gone={};
+  shown.forEach(e=>{if(e.type==='out'&&e.who)gone[e.who]=e.day});
+  $('seek').setAttribute('aria-valuetext',today?`Day ${today.day}, step ${step}`:'Start');
+  $('maphead').textContent=today?`Where people were on day ${today.day}`:'The village';
+  $('places').replaceChildren(...Object.keys(G.events[0].places).map(pl=>{
+    const broke=today&&today.broken===pl;
+    return el('div','place'+(broke?' broken':''),el('b','',pl),el('div','note',broke?'Broken: '+G.events[0].places[pl]:'Safe'),
+      secret||over?el('div','here',...(today?today.people.filter(n=>today.where[n]===pl):[]).map(face)):null)}));
+  $('hint').textContent=secret||over?'These are the true places. The villagers only see who was beside them.':'Can you spot the liar? Tick “Show secrets” to see where people really were, what they think, and who is behind each mask.';
+  $('people').replaceChildren(...cast().map(p=>{
+    const role=secret||over||gone[p.name],tag=el('div','tag');
+    if(gone[p.name])tag.append(el('div','',`Left on day ${gone[p.name]}`));
+    if(role)tag.append(el('div',p.saboteur?'bad':'',p.saboteur?'Saboteur':'Honest'));
+    return el('div','person'+(gone[p.name]?' gone':'')+(now.type==='say'&&now.who===p.name?' talking':''),face(p.name),
+      el('div','',el('b','',p.name),el('div','note',p.job),secret||over?el('div','note','Played by '+p.label):null),tag)}));
+  const items=shown.map(e=>item(e,secret));items[items.length-1].classList.add('latest');
+  $('feed').replaceChildren(...items);
+  $('status').textContent=G.done?'':G.stopped?'This game stopped early':step>=G.events.length?'Live: waiting for the next person':'Live';
+  if(scroll)items[items.length-1].scrollIntoView({block:step===1?'end':'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
+}
+function go(n,scroll=true){step=Math.max(1,Math.min(G.events.length,n));render(scroll)}
+// Longer lines stay on screen longer, so there is time to read them.
+function readTime(e){const t=e.type==='votes'?Object.values(e.votes).map(v=>v.say).join(' '):e.say||'';return (1800+t.split(' ').length*260)*$('speed').value}
+function stop(){clearTimeout(timer);timer=null;$('play').textContent='Play'}
+function tick(){timer=setTimeout(()=>{if(step<G.events.length)go(step+1);if(G.done&&step>=G.events.length)return stop();tick()},readTime(G.events[step-1]))}
+function play(){if(timer)return stop();if(G.done&&step>=G.events.length)go(1);$('play').textContent='Pause';tick()}
+const get=u=>fetch(u).then(r=>{if(!r.ok)throw Error(r.status);return r.json()});
+async function open_(name){
+  stop();clearTimeout(polling);let g=null;
+  try{g=await get('/api/game?name='+encodeURIComponent(name))}catch{}
+  if($('games').value!==name)return;
+  if(!g||!g.events.length){$('view').hidden=true;$('empty').hidden=false;$('empty').textContent=g?'This game is just starting.':'This game could not be opened.';polling=setTimeout(()=>open_(name),1500);return}
+  G=g;$('empty').hidden=true;$('view').hidden=false;history.replaceState(null,'','?game='+encodeURIComponent(name));
+  go(1,false);if(!G.done){poll(name);play()}
+}
+function poll(name){polling=setTimeout(async()=>{
+  try{const g=await get('/api/game?name='+encodeURIComponent(name));if($('games').value!==name)return;
+    const changed=g.events.length!==G.events.length||g.stopped!==G.stopped;G=g;if(changed)render(false)}
+  catch{$('status').textContent='Lost contact with the game. Is it still running in Terminal?'}
+  if(!G.done)poll(name)},1500)}
+$('play').onclick=play;$('prev').onclick=()=>{stop();go(step-1)};$('next').onclick=()=>{stop();go(step+1)};
+$('seek').oninput=e=>{stop();go(+e.target.value)};$('speed').onchange=()=>{if(timer){stop();play()}};
+$('secrets').onchange=()=>render(false);$('games').onchange=e=>open_(e.target.value);
+get('/api/games').then(list=>{
+  if(!list.length){$('games').hidden=true;$('empty').hidden=false;$('empty').textContent='No games yet. In Terminal, run: python3 saboteur.py --watch';return}
+  $('games').replaceChildren(...list.map(n=>{const m=n.match(/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)\d\d-seed(-?\d+)/),o=el('option','',m?`${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}, seed ${m[6]}`:n);o.value=n;return o}));
+  const want=new URLSearchParams(location.search).get('game');if(list.includes(want))$('games').value=want;
+  open_($('games').value)});
+</script>
+</body>
+</html>
