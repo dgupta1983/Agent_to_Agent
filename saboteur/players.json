@@ -1,8 +1,6 @@
 [
-  {"label": "Claude Haiku", "provider": "claude", "model": "haiku"},
-  {"label": "Claude Sonnet", "provider": "claude", "model": "sonnet"},
-  {"label": "Gemini Hydrogen (Low)", "provider": "gemini", "model": "gemini-4-hydrogen-low"},
-  {"label": "Gemini Neon (Low)", "provider": "gemini", "model": "gemini-4-neon-low"},
-  {"label": "Gemini Carbon (Low)", "provider": "gemini", "model": "gemini-4-carbon-low"},
-  {"label": "Llama 3.2 3B (local)", "provider": "ollama", "model": "llama3.2:3b"}
+  {"label": "Claude Sonnet", "provider": "claude", "model": "sonnet", "villagers": 2},
+  {"label": "Gemini Carbon (Low)", "provider": "gemini", "model": "gemini-4-carbon-low", "villagers": 2},
+  {"label": "Claude Haiku", "provider": "claude", "model": "haiku", "villagers": 1},
+  {"label": "Llama 3.2 3B (local)", "provider": "ollama", "model": "llama3.2:3b", "villagers": 1}
 ]

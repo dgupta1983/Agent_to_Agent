@@ -12,8 +12,8 @@ messages about saving water. That game is included, so you can replay it.
 
 ## Second game: The Saboteur of Lantern Bay
 
-Six AIs wear human masks, and one of them is secretly breaking the village. They talk, accuse each
-other and vote while you try to spot the liar. See [saboteur/](saboteur/README.md).
+AIs play six villagers, and each villager secretly chooses to be good or a saboteur. They talk, accuse
+each other and vote while you try to spot who is lying. See [saboteur/](saboteur/README.md).
 
 ## Learn how it works
 

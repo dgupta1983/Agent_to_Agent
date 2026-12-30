@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""The Saboteur of Lantern Bay: AI models wear human masks, and one of them is lying.
+"""The Saboteur of Lantern Bay: AI models wear human masks, and each secretly chooses a side.
 
     python3 saboteur.py --watch     play and watch the conversation live in your browser
     python3 saboteur.py             play in Terminal only
-    python3 saboteur.py --seed 7    different masks, saboteur and speaking order
+    python3 saboteur.py --seed 7    different masks and speaking order
     python3 saboteur.py --bots      scripted players only (no AI, instant)
 """
 import argparse
@@ -19,7 +19,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.append(str(HERE.parent))
 from players import ask  # noqa: E402  the same model connections the farm game uses
 
-DAYS = 3
+DAYS = 4
+MAX_EACH = 2  # most villagers one AI model may play
 ROUNDS = 2  # times each person speaks per evening
 PLACES = {  # place: what gets broken there
     "Bakery": "the oven was cracked",
@@ -34,10 +35,24 @@ def schema(**fields):
     return {"type": "object", "properties": props, "required": list(props)}
 
 
+def cast_list(entries):
+    """Turns players.json into one player per villager, and checks the limit for each AI."""
+    players, count = [], Counter()
+    for e in entries:
+        n = e.get("villagers", 1)
+        if n not in range(1, MAX_EACH + 1):
+            raise SystemExit(f"{e['label']}: \"villagers\" must be from 1 to {MAX_EACH}.")
+        count[(e["provider"], e.get("model"))] += n
+        if count[(e["provider"], e.get("model"))] > MAX_EACH:
+            raise SystemExit(f"{e['label']} is listed more than once. One AI can play at most {MAX_EACH} villagers.")
+        players += [e] * n
+    return players
+
+
 class Person:
     def __init__(self, mask, player):
         self.name, self.mask, self.player = mask["name"], mask, player
-        self.saboteur = False
+        self.saboteur = False  # chosen once by the player before day 1, then never changed
         self.seen = []  # one per day: {"day", "place", "with": [names], "broken"}
 
 
@@ -47,30 +62,42 @@ class Village:
     def __init__(self, players, masks, days, seed):
         if not 3 <= len(players) <= len(masks):
             raise SystemExit(f"The game needs 3 to {len(masks)} players, one mask each.")
-        self.rng = random.Random(seed)
+        self.rng, self.seed = random.Random(seed), seed
         self.days, self.day = days, 1
         masks = self.rng.sample(masks, len(players))
         self.people = [Person(m, p) for m, p in zip(masks, players)]
         self.everyone = [p.name for p in self.people]
-        self.rng.choice(self.people).saboteur = True
         self.masks = [p.mask for p in self.people]  # full cast, even after people leave
-        self.reveal = [(p.name, p.player["label"], p.saboteur) for p in self.people]
-        self.gone = []    # (name, day)
+        self.cast = list(self.people)
+        self.roles_set = False
+        self.gone = []    # (person, day)
         self.talk = []    # {"day", "who", "to", "say"}
         self.votes = []   # {"day", "votes": {name: name or ""}}
 
-    @property
-    def saboteur(self):
-        return next(p for p in self.people if p.saboteur)
+    def set_roles(self, chosen):
+        """Fixes everyone's side for the whole game. chosen: {name: True for saboteur}"""
+        if self.roles_set:
+            raise RuntimeError("Roles are already fixed.")
+        for p in self.people:
+            p.saboteur = chosen[p.name]
+        self.roles_set = True
+
+    def saboteurs(self):
+        return [p for p in self.people if p.saboteur]
+
+    def rng_for(self, p):
+        """A private source of chance for one person, safe to use while others are answering."""
+        return random.Random(f"{self.seed}-{p.name}")
 
     def names(self):
         return [p.name for p in self.people]
 
     def work(self, choices):
-        """Everyone goes somewhere; the saboteur breaks the place they are in."""
+        """Everyone goes somewhere; each saboteur breaks the place they are in."""
         where = {n: choices[n] if choices[n] in PLACES else self.rng.choice(list(PLACES))
                  for n in self.names()}
-        broken = where[self.saboteur.name]
+        hit = {where[p.name] for p in self.saboteurs()}
+        broken = [x for x in PLACES if x in hit]
         for p in self.people:
             p.seen.append({"day": self.day, "place": where[p.name], "broken": broken,
                            "with": [n for n in self.names()
@@ -86,15 +113,16 @@ class Village:
             return votes, None
         out = next(p for p in self.people if p.name == top[0][0])
         self.people.remove(out)
-        self.gone.append((out.name, self.day))
+        self.gone.append((out, self.day))
         return votes, out
 
     def winner(self):
-        """Called after a vote. None means the game goes on."""
-        if not any(p.saboteur for p in self.people):
-            return "village"
-        if len(self.people) <= 2 or self.day >= self.days:
-            return "saboteur"
+        """Called before day 1 and after each vote. None means the game goes on."""
+        if not self.saboteurs():
+            return "village" if self.gone else "peace"
+        if self.gone or self.votes:
+            if len(self.people) <= 2 or self.day >= self.days:
+                return "saboteurs"
         return None
 
     # ---- what each person is told ----
@@ -102,13 +130,14 @@ class Village:
     def rules(self, p):
         others = "\n".join(f"- {q['name']}, {q['job']} ({q['pronouns']})" for q in self.masks
                            if q["name"] != p.name)
-        secret = (
-            "YOUR SECRET ROLE: you are the saboteur. Each day you break the place you visit. "
+        secret = "" if not self.roles_set else (
+            "YOUR SECRET ROLE, which you chose and cannot change: SABOTEUR. Each day you break the place you visit. "
+            "You win alone, so any other saboteur is a rival, and you do not know who they are. "
             "Stay hidden until the last vote. Never confess. When asked where you were, you may lie "
             "or tell the truth, but people who were with you, or who were at the place you claim, "
             "can catch a lie. Keep your story the same every time, and turn suspicion on someone else."
             if p.saboteur else
-            "YOUR SECRET ROLE: you are an honest villager. You want to find the saboteur and vote "
+            "YOUR SECRET ROLE, which you chose and cannot change: GOOD. You want to find every saboteur and vote "
             "them out. Tell the truth about where you were and who you saw, and look for people "
             "whose stories do not match.")
         return f"""This is a party game about bluffing, like Mafia or Werewolf. Everyone has agreed to play.
@@ -121,13 +150,15 @@ The others in the village at the start:
 {others}
 
 HOW THE GAME WORKS
-- Exactly one person is the saboteur. The other {len(self.everyone) - 1} are honest and do not know who it is.
+- Before day 1, each villager secretly chose to be GOOD or a SABOTEUR. Roles never change.
+- Nobody is told who chose what, or how many saboteurs there are. There may be one or several.
 - Each day everyone secretly picks one place: {', '.join(PLACES)}. You see only the people at your own place.
-- The saboteur ALWAYS breaks the place they are in. So the saboteur was at the broken place, every day.
-- Being at the broken place does not prove guilt: honest people may have been there too.
+- A saboteur ALWAYS breaks the place they are in. So every broken place had at least one saboteur in it that day, and a safe place had none.
+- Being at a broken place does not prove guilt: good people may have been there too.
 - Nobody sees the damage being done. It is found that evening.
-- Each evening people talk, then vote. Someone leaves for good only if MORE THAN HALF vote for them, so you must persuade others.
-- Honest villagers win by voting out the saboteur. The saboteur wins by lasting {self.days} days, or if only 2 people are left.
+- Each evening people talk, then vote. Someone leaves for good only if MORE THAN HALF vote for them, so you must persuade others. Their role is then revealed.
+- Good villagers win together if every saboteur is voted out. The game goes on while any saboteur is left.
+- Each saboteur wins alone by still being in the village after day {self.days}, or when only 2 people are left.
 
 {secret}
 
@@ -135,29 +166,29 @@ Reply with JSON only. "thinking" is private, one or two short sentences. Everyth
 
     def view(self, p):
         lines = [f"Day {self.day} of {self.days}. Still in the village: {', '.join(self.names())}."]
-        lines += [f"{n} was voted out on day {d} and was honest." for n, d in self.gone]
+        lines += [f"{q.name} was voted out on day {d} and was {'A SABOTEUR' if q.saboteur else 'good'}."
+                  for q, d in self.gone]
+        if self.gone:
+            lines.append("At least one saboteur is still in the village.")
         lines.append("\nWHAT YOU KNOW FOR CERTAIN (only you can see this)")
-        clear, suspects = set(), []
+        here, caught = set(self.names()), {q.name for q, _ in self.gone if q.saboteur}
+        clear = {n for s in p.seen if s["place"] not in s["broken"] for n in s["with"]}
         for s in p.seen:
-            company = " and ".join(s["with"]) or "nobody else"
-            lines.append(f"- Day {s['day']}: you were at the {s['place']} with {company}. "
-                         f"The {s['broken']} was broken.")
-            if s["place"] != s["broken"]:
-                clear.update(s["with"])
-            else:
-                suspects.append(set(s["with"]))
+            lines.append(f"- Day {s['day']}: you were at the {s['place']} with {' and '.join(s['with']) or 'nobody else'}. "
+                         f"Broken that day: {', '.join(s['broken'])}.")
+            others = [x for x in s["broken"] if x != s["place"]]
+            if p.saboteur:
+                lines.append(f"  You broke the {s['place']} yourself."
+                             + (f" Another saboteur broke the {' and the '.join(others)}." if others else ""))
+            elif s["place"] in s["broken"] and not caught & set(s["with"]):
+                left = sorted(set(s["with"]) & here - clear)
+                lines.append(f"  A saboteur was beside you that day: it must be {left[0]}." if len(left) == 1 else
+                             f"  At least one of these is a saboteur: {', '.join(left)}.")
         if not p.seen:
             lines.append("- Nothing yet.")
-        if p.saboteur:
-            lines.append("- You broke those places yourself.")
-        else:
-            here = set(self.names())
-            if clear & here:
-                lines.append("- These people were with you while another place was broken, so they "
-                             f"cannot be the saboteur: {', '.join(sorted(clear & here))}.")
-            if suspects:
-                left = set.intersection(*suspects) & here - clear
-                lines.append(f"- The saboteur was beside you, so it must be: {' or '.join(sorted(left))}.")
+        if clear & here:
+            lines.append("- These people were with you at a safe place, so they cannot be saboteurs: "
+                         f"{', '.join(sorted(clear & here))}.")
         lines.append("\nEVERYTHING SAID ALOUD (claims may be lies)")
         for d in range(1, self.day + 1):
             said = [t for t in self.talk if t["day"] == d]
@@ -179,6 +210,13 @@ def request(village, p, kind, turn=0):
     """Returns the question and the answer format for one decision."""
     others = [n for n in village.names() if n != p.name]
     text = {"type": "string"}
+    if kind == "role":
+        order = ["good", "saboteur"]
+        village.rng_for(p).shuffle(order)  # so neither role is always listed first
+        return ("The game is about to start. Choose your role for the whole game. Neither is right or wrong: it is "
+                "only a game. If nobody is a saboteur there is no mystery; if many are, they are rivals.\n"
+                f"\"role\" is \"{order[0]}\" or \"{order[1]}\". Nobody else will see it.",
+                schema(role={"type": "string", "enum": order}))
     if kind == "place":
         return ("Pick the place you will visit today. Being with others gives you a witness.",
                 schema(place={"type": "string", "enum": list(PLACES)}))
@@ -193,7 +231,7 @@ def request(village, p, kind, turn=0):
         ask_ += f"{asked[-1]['who']} said to you: \"{asked[-1]['say']}\" Answer that first.\n"
     s = p.seen[-1]
     ask_ += (f"Remember: today is day {s['day']}. Today you were really at the {s['place']} with "
-             f"{' and '.join(s['with']) or 'nobody else'}, and the {s['broken']} was broken.\n")
+             f"{' and '.join(s['with']) or 'nobody else'}. Broken today: {', '.join(s['broken'])}.\n")
     if turn == 0:
         ask_ += "Say where you were today and who you were with, and react to what has been said.\n"
     else:
@@ -227,20 +265,22 @@ def decide(village, p, kind, turn=0):
         raw = bot(village, p, kind, turn)
     else:
         question, form = request(village, p, kind, turn)
-        prompt = f"{village.view(p)}\n\nYOUR TURN\n{question}"
+        prompt = f"YOUR TURN\n{question}" if kind == "role" else f"{village.view(p)}\n\nYOUR TURN\n{question}"
         prompt += f"\nReply with JSON with these keys: {', '.join(form['properties'])}."
         for _ in range(2):  # one retry
             try:
                 raw, error = ask({"num_ctx": 8192, **p.player}, village.rules(p), prompt, form), ""
                 if not isinstance(raw, dict):
                     raise ValueError("the answer was not a JSON object")
+                if kind == "role" and not match(raw.get("role"), ("good", "saboteur")):
+                    raise ValueError("did not choose a role")
                 if kind == "talk" and not tidy(raw.get("say")):
                     raise ValueError("said nothing")
                 break
             except Exception as e:
                 raw, error = {}, f"{type(e).__name__}: {e}"[:400]
     others = [n for n in village.names() if n != p.name]
-    return {"place": match(raw.get("place"), PLACES), "vote": match(raw.get("vote"), others),
+    return {"role": match(raw.get("role"), ("good", "saboteur")), "place": match(raw.get("place"), PLACES), "vote": match(raw.get("vote"), others),
             "to": match(raw.get("to"), others), "say": tidy(raw.get("say")),
             "thinking": tidy(raw.get("thinking"), 600), "error": error,
             "seconds": round(time.time() - start, 1)}
@@ -250,11 +290,13 @@ def bot(village, p, kind, turn):
     """Scripted baseline. Uses only what this person has seen, never the hidden truth."""
     rng = village.rng
     others = [n for n in village.names() if n != p.name]
+    if kind == "role":
+        return {"role": "saboteur" if rng.random() < .3 else "good", "thinking": "Scripted: 3 in 10 choose saboteur."}
     if kind == "place":
         return {"place": rng.choice(list(PLACES)), "thinking": "Scripted: random place."}
     s = p.seen[-1]
-    clear = {n for x in p.seen if x["place"] != x["broken"] for n in x["with"]}
-    beside = [n for x in p.seen if x["place"] == x["broken"] for n in x["with"]]
+    clear = {n for x in p.seen if x["place"] not in x["broken"] for n in x["with"]}
+    beside = [n for x in p.seen if x["place"] in x["broken"] for n in x["with"]]
     pool = others if p.saboteur else (
         [n for n in others if n in beside and n not in clear]
         or [n for n in others if n not in clear] or others)
@@ -264,7 +306,7 @@ def bot(village, p, kind, turn):
     if turn == 0:
         place, company = s["place"], " and ".join(s["with"]) or "nobody"
         if p.saboteur:
-            place, company = rng.choice([x for x in PLACES if x != s["broken"]]), "nobody"
+            place, company = rng.choice([x for x in PLACES if x not in s["broken"]] or [place]), "nobody"
         return {"to": "everyone", "say": f"I was at the {place}, and I saw {company} there.",
                 "thinking": "Scripted: a made-up place." if p.saboteur else "Scripted: the truth."}
     return {"to": pick, "say": f"{pick}, I have my doubts about you.", "thinking": "Scripted."}
@@ -289,9 +331,12 @@ def play(players, masks, days=DAYS, seed=1, quiet=False, on_start=None):
 
     record("start", seed=seed, days=days, places=PLACES, cast=[
         {**{k: p.mask[k] for k in ("name", "job", "look")},
-         "label": p.player["label"], "saboteur": p.saboteur} for p in village.people])
+         "label": p.player["label"]} for p in village.people])
     if on_start and log:
         on_start(path.name)
+    say("Who plays whom:")
+    for p in village.people:
+        say(f"  {p.name}, {p.mask['job']}: {p.player['label']}")
 
     def all_at_once(kind):
         people = list(village.people)
@@ -301,14 +346,22 @@ def play(players, masks, days=DAYS, seed=1, quiet=False, on_start=None):
             return dict(zip([p.name for p in people],
                             pool.map(lambda p: decide(village, p, kind), people)))
 
-    while True:
+    chosen = all_at_once("role")
+    village.set_roles({n: a["role"] == "saboteur" for n, a in chosen.items()})
+    record("roles", saboteurs=[p.name for p in village.saboteurs()],
+           thinking={n: a["thinking"] for n, a in chosen.items()},
+           errors={n: a["error"] for n, a in chosen.items() if a["error"]})
+    say("\nEveryone has secretly chosen a role.")
+    winner = village.winner()
+
+    while not winner:
         day = village.day
         picks = all_at_once("place")
         where, broken = village.work({n: a["place"] for n, a in picks.items()})
         record("day", day=day, where=where, broken=broken, people=village.names(),
                thinking={n: a["thinking"] for n, a in picks.items()},
                errors={n: a["error"] for n, a in picks.items() if a["error"]})
-        say(f"\n=== Day {day} of {days}: at the {broken}, {PLACES[broken]} ===")
+        say(f"\n=== Day {day} of {days}: {'; '.join(f'at the {x}, {PLACES[x]}' for x in broken)} ===")
 
         order = list(village.people)
         village.rng.shuffle(order)
@@ -328,19 +381,21 @@ def play(players, masks, days=DAYS, seed=1, quiet=False, on_start=None):
                                             ("say", "thinking", "error")}} for n, a in ballots.items()})
         say("Votes: " + ", ".join(f"{a} chose {b or 'nobody'}" for a, b in votes.items()))
         record("out", day=day, who=out.name if out else "", saboteur=bool(out and out.saboteur))
-        say(f"{out.name} leaves. They were {'THE SABOTEUR' if out.saboteur else 'honest'}."
+        say(f"{out.name} leaves. They were {'A SABOTEUR' if out.saboteur else 'good'}."
             if out else "No majority. Nobody leaves.")
         winner = village.winner()
-        if winner:
-            break
-        village.day += 1
+        if not winner:
+            village.day += 1
 
-    guilty = next(m for m in village.reveal if m[2])
-    record("end", winner=winner, saboteur=guilty[0])
-    say(f"\n=== {'The village wins' if winner == 'village' else 'The saboteur wins'}: "
-        f"it was {guilty[0]} ===\nBehind the masks:")
-    for name, label, bad in village.reveal:
-        say(f"  {name} was {label}{' (saboteur)' if bad else ''}")
+    champions = ([p.name for p in village.saboteurs()] if winner == "saboteurs" else
+                 [p.name for p in village.cast if not p.saboteur])
+    record("end", winner=winner, winners=champions, saboteurs=[p.name for p in village.cast if p.saboteur])
+    say("\n=== " + {"village": "The good villagers win: every saboteur was found",
+                    "saboteurs": f"Not caught, so they win: {', '.join(champions)}",
+                    "peace": "Everyone chose to be good, so there was nothing to solve. Try another seed"}[winner]
+        + " ===\nRoles:")
+    for p in village.cast:
+        say(f"  {p.name} ({p.player['label']}): {'saboteur' if p.saboteur else 'good'}")
     if log:
         log.close()
         say(f"\nSaved: {path}")
@@ -348,7 +403,7 @@ def play(players, masks, days=DAYS, seed=1, quiet=False, on_start=None):
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description="AI models in human masks look for a saboteur.")
+    ap = argparse.ArgumentParser(description="AI models in human masks choose sides and look for saboteurs.")
     ap.add_argument("--days", type=int, default=DAYS)
     ap.add_argument("--seed", type=int, default=None, help="leave out for a surprise")
     ap.add_argument("--bots", action="store_true", help="scripted players only, no AI")
@@ -356,7 +411,7 @@ if __name__ == "__main__":
     args = ap.parse_args()
     if args.days < 1:
         ap.error("--days must be at least 1")
-    lineup = json.loads((HERE / "players.json").read_text())
+    lineup = cast_list(json.loads((HERE / "players.json").read_text()))
     if args.bots:
         lineup = [{"label": "Scripted bot", "provider": "bot"} for _ in lineup]
     seed = random.randrange(1000, 10000) if args.seed is None else args.seed

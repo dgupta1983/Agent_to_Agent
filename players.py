@@ -1,6 +1,7 @@
 """Connects each kind of AI model to the game. Every function returns the move as a dict."""
 import json
 import os
+import re
 import subprocess
 import tempfile
 import urllib.request
@@ -9,6 +10,18 @@ TIMEOUT = 120  # seconds per move
 
 # The command-line tools run in an empty folder so models can't see your files.
 _EMPTY = tempfile.mkdtemp(prefix="farm-")
+
+
+# The Claude and Gemini tools may tell the model whose account it is, so no address reaches a saved game.
+_EMAIL = re.compile(r"[\w.%+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+def _private(x):
+    if isinstance(x, str):
+        return _EMAIL.sub("[email removed]", x)
+    if isinstance(x, dict):
+        return {k: _private(v) for k, v in x.items()}
+    return [_private(v) for v in x] if isinstance(x, list) else x
 
 
 def _run(cmd, stdin=""):
@@ -27,7 +40,7 @@ def _parse(text):
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end < start:
         raise ValueError(f"no JSON in reply: {text[:150]!r}")
-    return json.loads(text[start:end + 1])
+    return _private(json.loads(text[start:end + 1]))
 
 
 def claude(player, rules, view, schema):
@@ -45,7 +58,7 @@ def gemini(player, rules, view, schema):
                 "--output-format", "json", "--json-schema", json.dumps(schema)])
     if out.get("status") != "SUCCESS":
         raise RuntimeError(str(out.get("error") or out.get("status"))[:400])
-    return out.get("structured_output") or _parse(out["response"])
+    return _private(out.get("structured_output") or _parse(out["response"]))
 
 
 def ollama(player, rules, view, schema):
