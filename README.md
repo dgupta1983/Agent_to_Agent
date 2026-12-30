@@ -97,3 +97,7 @@ See `course/README.md`.
 - `players.py`: how each AI is contacted
 - `players.json`: who is playing
 - `saboteur/`: the second game, which shares `players.py`
+
+## License
+
+MIT. See [LICENSE](LICENSE).
